@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Mineral Production Forecaster"
+version = "1.0.0"
+id = "artifacts/mineral-forecaster"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22852
+
+[services.development]
+run = "pnpm --filter @workspace/mineral-forecaster run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/mineral-forecaster", "run", "build" ]
+publicDir = "artifacts/mineral-forecaster/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22852"
+BASE_PATH = "/"

@@ -3,13 +3,24 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Mineral Production Forecaster API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: minerals
+    description: Mineral management
+  - name: production
+    description: Production data (actual and forecasted)
+  - name: economic-indicators
+    description: Economic indicator data
+  - name: forecast
+    description: Forecast operations
+  - name: dashboard
+    description: Dashboard summaries
+
 paths:
   /healthz:
     get:
@@ -24,6 +35,428 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /minerals:
+    get:
+      operationId: listMinerals
+      tags: [minerals]
+      summary: List all minerals
+      responses:
+        "200":
+          description: List of minerals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Mineral"
+    post:
+      operationId: createMineral
+      tags: [minerals]
+      summary: Create a new mineral
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMineralBody"
+      responses:
+        "201":
+          description: Mineral created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mineral"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /minerals/{id}:
+    get:
+      operationId: getMineral
+      tags: [minerals]
+      summary: Get mineral by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Mineral found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mineral"
+        "404":
+          description: Mineral not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateMineral
+      tags: [minerals]
+      summary: Update a mineral
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMineralBody"
+      responses:
+        "200":
+          description: Mineral updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mineral"
+        "404":
+          description: Mineral not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteMineral
+      tags: [minerals]
+      summary: Delete a mineral
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Mineral deleted
+        "404":
+          description: Mineral not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /production:
+    get:
+      operationId: listProductionData
+      tags: [production]
+      summary: List production data with optional filters
+      parameters:
+        - name: mineralId
+          in: query
+          schema:
+            type: integer
+        - name: fromYear
+          in: query
+          schema:
+            type: integer
+        - name: fromMonth
+          in: query
+          schema:
+            type: integer
+        - name: toYear
+          in: query
+          schema:
+            type: integer
+        - name: toMonth
+          in: query
+          schema:
+            type: integer
+        - name: dataType
+          in: query
+          schema:
+            type: string
+            enum: [actual, forecast, all]
+      responses:
+        "200":
+          description: Production data list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductionRecord"
+    post:
+      operationId: createProductionRecord
+      tags: [production]
+      summary: Create a production record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProductionRecordBody"
+      responses:
+        "201":
+          description: Record created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionRecord"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /production/{id}:
+    get:
+      operationId: getProductionRecord
+      tags: [production]
+      summary: Get a production record by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Record found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionRecord"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateProductionRecord
+      tags: [production]
+      summary: Update a production record (e.g. replace forecast with actual data)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProductionRecordBody"
+      responses:
+        "200":
+          description: Record updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionRecord"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteProductionRecord
+      tags: [production]
+      summary: Delete a production record
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /economic-indicators:
+    get:
+      operationId: listEconomicIndicators
+      tags: [economic-indicators]
+      summary: List economic indicator records
+      parameters:
+        - name: fromYear
+          in: query
+          schema:
+            type: integer
+        - name: fromMonth
+          in: query
+          schema:
+            type: integer
+        - name: toYear
+          in: query
+          schema:
+            type: integer
+        - name: toMonth
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Economic indicator data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EconomicIndicator"
+    post:
+      operationId: createEconomicIndicator
+      tags: [economic-indicators]
+      summary: Create an economic indicator record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEconomicIndicatorBody"
+      responses:
+        "201":
+          description: Indicator created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EconomicIndicator"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /economic-indicators/{id}:
+    patch:
+      operationId: updateEconomicIndicator
+      tags: [economic-indicators]
+      summary: Update an economic indicator record
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEconomicIndicatorBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EconomicIndicator"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteEconomicIndicator
+      tags: [economic-indicators]
+      summary: Delete an economic indicator record
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /forecast/run:
+    post:
+      operationId: runForecast
+      tags: [forecast]
+      summary: Run ML forecast for a mineral
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunForecastBody"
+      responses:
+        "200":
+          description: Forecast results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ForecastResult"
+        "400":
+          description: Invalid input or insufficient data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get dashboard overview summary
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /dashboard/mineral-overview:
+    get:
+      operationId: getMineralOverview
+      tags: [dashboard]
+      summary: Get per-mineral production overview with latest actuals and forecasts
+      responses:
+        "200":
+          description: Mineral overview list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MineralOverview"
+
+  /dashboard/forecast-accuracy:
+    get:
+      operationId: getForecastAccuracy
+      tags: [dashboard]
+      summary: Get forecast accuracy metrics where actuals replaced forecasts
+      responses:
+        "200":
+          description: Accuracy metrics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ForecastAccuracyRecord"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +467,420 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    Mineral:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        unit:
+          type: string
+        category:
+          type: string
+        description:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - unit
+        - category
+        - createdAt
+        - updatedAt
+
+    CreateMineralBody:
+      type: object
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+        category:
+          type: string
+        description:
+          type: ["string", "null"]
+      required:
+        - name
+        - unit
+        - category
+
+    UpdateMineralBody:
+      type: object
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+        category:
+          type: string
+        description:
+          type: ["string", "null"]
+
+    ProductionRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        mineralId:
+          type: integer
+        year:
+          type: integer
+        month:
+          type: integer
+        value:
+          type: number
+          description: Production quantity
+        dataType:
+          type: string
+          enum: [actual, forecast]
+        confidenceLow:
+          type: ["number", "null"]
+          description: Lower bound of confidence interval (for forecasts)
+        confidenceHigh:
+          type: ["number", "null"]
+          description: Upper bound of confidence interval (for forecasts)
+        modelUsed:
+          type: ["string", "null"]
+          description: ML model used to generate this forecast
+        notes:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - mineralId
+        - year
+        - month
+        - value
+        - dataType
+        - createdAt
+        - updatedAt
+
+    CreateProductionRecordBody:
+      type: object
+      properties:
+        mineralId:
+          type: integer
+        year:
+          type: integer
+        month:
+          type: integer
+        value:
+          type: number
+        dataType:
+          type: string
+          enum: [actual, forecast]
+        confidenceLow:
+          type: ["number", "null"]
+        confidenceHigh:
+          type: ["number", "null"]
+        modelUsed:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+      required:
+        - mineralId
+        - year
+        - month
+        - value
+        - dataType
+
+    UpdateProductionRecordBody:
+      type: object
+      properties:
+        value:
+          type: number
+        dataType:
+          type: string
+          enum: [actual, forecast]
+        confidenceLow:
+          type: ["number", "null"]
+        confidenceHigh:
+          type: ["number", "null"]
+        modelUsed:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+
+    EconomicIndicator:
+      type: object
+      properties:
+        id:
+          type: integer
+        year:
+          type: integer
+        month:
+          type: integer
+        lsmIndex:
+          type: ["number", "null"]
+          description: Large Scale Manufacturing Index
+        electricityProduction:
+          type: ["number", "null"]
+          description: Electricity production in GWh
+        interestRate:
+          type: ["number", "null"]
+          description: Policy interest rate percent
+        exchangeRate:
+          type: ["number", "null"]
+          description: PKR/USD exchange rate
+        mineralExportValue:
+          type: ["number", "null"]
+          description: Total mineral export value in million USD
+        mineralImportValue:
+          type: ["number", "null"]
+          description: Total mineral import value in million USD
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - year
+        - month
+        - createdAt
+        - updatedAt
+
+    CreateEconomicIndicatorBody:
+      type: object
+      properties:
+        year:
+          type: integer
+        month:
+          type: integer
+        lsmIndex:
+          type: ["number", "null"]
+        electricityProduction:
+          type: ["number", "null"]
+        interestRate:
+          type: ["number", "null"]
+        exchangeRate:
+          type: ["number", "null"]
+        mineralExportValue:
+          type: ["number", "null"]
+        mineralImportValue:
+          type: ["number", "null"]
+      required:
+        - year
+        - month
+
+    UpdateEconomicIndicatorBody:
+      type: object
+      properties:
+        lsmIndex:
+          type: ["number", "null"]
+        electricityProduction:
+          type: ["number", "null"]
+        interestRate:
+          type: ["number", "null"]
+        exchangeRate:
+          type: ["number", "null"]
+        mineralExportValue:
+          type: ["number", "null"]
+        mineralImportValue:
+          type: ["number", "null"]
+
+    RunForecastBody:
+      type: object
+      properties:
+        mineralId:
+          type: integer
+        model:
+          type: string
+          enum: [linear_regression, exponential_smoothing, arima, ensemble]
+          description: ML model to use for forecasting
+        fromYear:
+          type: integer
+        fromMonth:
+          type: integer
+        toYear:
+          type: integer
+        toMonth:
+          type: integer
+        useEconomicIndicators:
+          type: boolean
+          description: Whether to incorporate economic indicators in the model
+        saveResults:
+          type: boolean
+          description: Whether to persist the forecasted values to the database
+      required:
+        - mineralId
+        - model
+        - fromYear
+        - fromMonth
+        - toYear
+        - toMonth
+
+    ForecastResult:
+      type: object
+      properties:
+        mineralId:
+          type: integer
+        mineralName:
+          type: string
+        model:
+          type: string
+        predictions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ForecastPrediction"
+        metrics:
+          $ref: "#/components/schemas/ModelMetrics"
+      required:
+        - mineralId
+        - mineralName
+        - model
+        - predictions
+        - metrics
+
+    ForecastPrediction:
+      type: object
+      properties:
+        year:
+          type: integer
+        month:
+          type: integer
+        value:
+          type: number
+        confidenceLow:
+          type: number
+        confidenceHigh:
+          type: number
+      required:
+        - year
+        - month
+        - value
+        - confidenceLow
+        - confidenceHigh
+
+    ModelMetrics:
+      type: object
+      properties:
+        mae:
+          type: ["number", "null"]
+          description: Mean Absolute Error (on training data holdout)
+        rmse:
+          type: ["number", "null"]
+          description: Root Mean Square Error
+        mape:
+          type: ["number", "null"]
+          description: Mean Absolute Percentage Error
+        r2:
+          type: ["number", "null"]
+          description: R-squared score
+        trainingPeriod:
+          type: string
+          description: Training period description
+      required:
+        - trainingPeriod
+
+    DashboardSummary:
+      type: object
+      properties:
+        totalMinerals:
+          type: integer
+        mineralsWithForecasts:
+          type: integer
+        mineralsWithActuals:
+          type: integer
+        forecastPeriod:
+          type: string
+          description: E.g. "Jun 2025 - Apr 2026"
+        latestActualPeriod:
+          type: string
+          description: E.g. "May 2025"
+        totalForecastRecords:
+          type: integer
+        totalActualRecords:
+          type: integer
+        replacedForecastsCount:
+          type: integer
+          description: How many forecast records have been replaced with actual data
+      required:
+        - totalMinerals
+        - mineralsWithForecasts
+        - mineralsWithActuals
+        - forecastPeriod
+        - latestActualPeriod
+        - totalForecastRecords
+        - totalActualRecords
+        - replacedForecastsCount
+
+    MineralOverview:
+      type: object
+      properties:
+        mineralId:
+          type: integer
+        mineralName:
+          type: string
+        unit:
+          type: string
+        category:
+          type: string
+        latestActualValue:
+          type: ["number", "null"]
+        latestActualPeriod:
+          type: ["string", "null"]
+        nextForecastValue:
+          type: ["number", "null"]
+        nextForecastPeriod:
+          type: ["string", "null"]
+        trend:
+          type: string
+          enum: [up, down, stable, unknown]
+        trendPercent:
+          type: ["number", "null"]
+        hasForecasts:
+          type: boolean
+      required:
+        - mineralId
+        - mineralName
+        - unit
+        - category
+        - trend
+        - hasForecasts
+
+    ForecastAccuracyRecord:
+      type: object
+      properties:
+        mineralId:
+          type: integer
+        mineralName:
+          type: string
+        period:
+          type: string
+        forecastedValue:
+          type: number
+        actualValue:
+          type: number
+        absoluteError:
+          type: number
+        percentageError:
+          type: number
+      required:
+        - mineralId
+        - mineralName
+        - period
+        - forecastedValue
+        - actualValue
+        - absoluteError
+        - percentageError
