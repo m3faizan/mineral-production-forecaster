@@ -31,31 +31,37 @@ function monthIndex(year: number, month: number): number {
 }
 
 function stdDev(values: number[]): number {
-  if (values.length < 2) return 0;
-  const mean = values.reduce((a, b) => a + b, 0) / values.length;
-  const variance = values.reduce((a, b) => a + (b - mean) ** 2, 0) / (values.length - 1);
-  return Math.sqrt(variance);
+  const clean = values.filter((v) => isFinite(v) && !isNaN(v));
+  if (clean.length < 2) return 0;
+  const mean = clean.reduce((a, b) => a + b, 0) / clean.length;
+  const variance = clean.reduce((a, b) => a + (b - mean) ** 2, 0) / (clean.length - 1);
+  const sd = Math.sqrt(variance);
+  return isNaN(sd) ? 0 : sd;
+}
+
+function safeNum(v: number, fallback = 0): number {
+  return isNaN(v) || !isFinite(v) ? fallback : v;
 }
 
 function computeMetrics(actuals: number[], predicted: number[]): { mae: number; rmse: number; mape: number; r2: number } {
   const n = actuals.length;
   if (n === 0) return { mae: 0, rmse: 0, mape: 0, r2: 0 };
 
-  const errors = actuals.map((a, i) => a - predicted[i]);
+  const errors = actuals.map((a, i) => a - safeNum(predicted[i]));
   const absErrors = errors.map((e) => Math.abs(e));
-  const mae = absErrors.reduce((a, b) => a + b, 0) / n;
-  const rmse = Math.sqrt(errors.map((e) => e ** 2).reduce((a, b) => a + b, 0) / n);
+  const mae = safeNum(absErrors.reduce((a, b) => a + b, 0) / n);
+  const rmse = safeNum(Math.sqrt(errors.map((e) => e ** 2).reduce((a, b) => a + b, 0) / n));
 
   const nonZeroIdx = actuals.map((a, i) => i).filter((i) => actuals[i] !== 0);
   const mape =
     nonZeroIdx.length > 0
-      ? (nonZeroIdx.reduce((acc, i) => acc + Math.abs((actuals[i] - predicted[i]) / actuals[i]), 0) / nonZeroIdx.length) * 100
+      ? safeNum((nonZeroIdx.reduce((acc, i) => acc + Math.abs((actuals[i] - predicted[i]) / actuals[i]), 0) / nonZeroIdx.length) * 100)
       : 0;
 
   const meanActual = actuals.reduce((a, b) => a + b, 0) / n;
   const ssTot = actuals.reduce((acc, a) => acc + (a - meanActual) ** 2, 0);
   const ssRes = errors.reduce((acc, e) => acc + e ** 2, 0);
-  const r2 = ssTot === 0 ? 1 : 1 - ssRes / ssTot;
+  const r2 = safeNum(ssTot === 0 ? 1 : 1 - ssRes / ssTot);
 
   return { mae, rmse, mape, r2 };
 }
@@ -76,18 +82,18 @@ export function linearRegression(
 
   let features: number[][];
   if (useEconomicIndicators) {
-    features = sorted.map((d, i) => {
-      const eco = [
-        d.lsmIndex ?? 0,
-        d.electricityProduction ?? 0,
-        d.interestRate ?? 0,
-        d.exchangeRate ?? 0,
-        d.mineralExportValue ?? 0,
-        d.mineralImportValue ?? 0,
-      ];
-      const hasEco = eco.some((v) => v !== 0);
-      return hasEco ? [xs[i], ...eco] : [xs[i]];
-    });
+    const ecoVecs = sorted.map((d) => [
+      d.lsmIndex ?? 0,
+      d.electricityProduction ?? 0,
+      d.interestRate ?? 0,
+      d.exchangeRate ?? 0,
+      d.mineralExportValue ?? 0,
+      d.mineralImportValue ?? 0,
+    ]);
+    const hasAnyEco = ecoVecs.some((eco) => eco.some((v) => v !== 0));
+    features = hasAnyEco
+      ? sorted.map((d, i) => [xs[i], ...ecoVecs[i]])
+      : xs.map((x) => [x]);
   } else {
     features = xs.map((x) => [x]);
   }
@@ -120,15 +126,15 @@ export function linearRegression(
   const predictions: ForecastPoint[] = targets.map((t) => {
     const tIdx = monthIndex(t.year, t.month) - baseIdx;
     const row = [1, tIdx, ...new Array(numCols - 1).fill(0)];
-    const predicted = row.slice(0, coeffs.length).reduce((sum, x, j) => sum + x * coeffs[j], 0);
+    const predicted = safeNum(row.slice(0, coeffs.length).reduce((sum, x, j) => sum + x * coeffs[j], 0));
     const z = 1.96;
     const margin = z * residualStd;
     return {
       year: t.year,
       month: t.month,
       value: Math.max(0, predicted),
-      confidenceLow: Math.max(0, predicted - margin),
-      confidenceHigh: Math.max(0, predicted + margin),
+      confidenceLow: Math.max(0, safeNum(predicted - margin)),
+      confidenceHigh: Math.max(0, safeNum(predicted + margin)),
     };
   });
 
