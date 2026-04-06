@@ -494,7 +494,6 @@ export default function ImportPage() {
                       <SelectValue placeholder="Select mineral" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="">— none —</SelectItem>
                       {minerals?.map((m) => <SelectItem key={m.id} value={String(m.id)}>{m.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
