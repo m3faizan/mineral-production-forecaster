@@ -10,6 +10,7 @@ import ProductionData from "@/pages/production-data";
 import EconomicIndicators from "@/pages/economic-indicators";
 import Forecast from "@/pages/forecast";
 import ForecastAccuracy from "@/pages/forecast-accuracy";
+import Import from "@/pages/import";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient();
@@ -25,6 +26,7 @@ function Router() {
         <Route path="/economic-indicators" component={EconomicIndicators} />
         <Route path="/forecast" component={Forecast} />
         <Route path="/forecast-accuracy" component={ForecastAccuracy} />
+        <Route path="/import" component={Import} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

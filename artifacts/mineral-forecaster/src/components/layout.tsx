@@ -5,7 +5,7 @@ import {
   LineChart, 
   Activity, 
   TrendingUp, 
-  Settings,
+  Upload,
   Pickaxe
 } from "lucide-react";
 
@@ -19,6 +19,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { href: "/economic-indicators", label: "Economic Indicators", icon: Activity },
     { href: "/forecast", label: "Run Forecast", icon: LineChart },
     { href: "/forecast-accuracy", label: "Forecast Accuracy", icon: TrendingUp },
+    { href: "/import", label: "Bulk Import", icon: Upload },
   ];
 
   return (
