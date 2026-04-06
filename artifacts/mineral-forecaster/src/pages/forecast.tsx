@@ -634,9 +634,9 @@ export default function Forecast() {
                         />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
                         <Area type="monotone" dataKey="confidenceHigh" stroke="none"
-                          fill="hsl(191 100% 42%)" fillOpacity={0.12} name="Upper CI" />
+                          fill="hsl(191 100% 42%)" fillOpacity={0.12} legendType="none" />
                         <Area type="monotone" dataKey="confidenceLow" stroke="none"
-                          fill="hsl(222 47% 6%)" fillOpacity={1} name="Lower CI" />
+                          fill="hsl(222 47% 6%)" fillOpacity={1} legendType="none" />
                         <Line type="monotone" dataKey="forecast"
                           stroke="hsl(191 100% 42%)" strokeWidth={2.5}
                           strokeDasharray="6 3" dot={{ r: 4, fill: "hsl(191 100% 42%)" }}
@@ -650,19 +650,89 @@ export default function Forecast() {
               <Card>
                 <CardHeader>
                   <CardTitle>Model Performance</CardTitle>
-                  <CardDescription>Metrics on training data ({result.metrics.trainingPeriod})</CardDescription>
+                  <CardDescription>How accurately the model fits historical data ({result.metrics.trainingPeriod})</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     {[
-                      { label: "MAE", value: result.metrics.mae?.toLocaleString() ?? "N/A" },
-                      { label: "RMSE", value: result.metrics.rmse?.toLocaleString() ?? "N/A" },
-                      { label: "MAPE", value: result.metrics.mape != null ? `${result.metrics.mape.toFixed(2)}%` : "N/A" },
-                      { label: "R² Score", value: result.metrics.r2?.toFixed(4) ?? "N/A" },
-                    ].map(({ label, value }) => (
-                      <div key={label} className="space-y-1">
-                        <p className="text-sm font-medium text-muted-foreground">{label}</p>
-                        <p className="text-2xl font-bold font-mono tracking-tight">{value}</p>
+                      {
+                        label: "MAE",
+                        fullName: "Mean Absolute Error",
+                        value: result.metrics.mae?.toLocaleString(undefined, { maximumFractionDigits: 0 }) ?? "N/A",
+                        what: "Average amount the forecast misses by.",
+                        howGood: result.metrics.mae != null && result.metrics.mae > 0
+                          ? `On average, predictions are off by ±${result.metrics.mae.toLocaleString(undefined, { maximumFractionDigits: 0 })} units per month.`
+                          : null,
+                        goodSign: "lower",
+                      },
+                      {
+                        label: "RMSE",
+                        fullName: "Root Mean Square Error",
+                        value: result.metrics.rmse?.toLocaleString(undefined, { maximumFractionDigits: 0 }) ?? "N/A",
+                        what: "Like MAE, but large errors are penalised more heavily.",
+                        howGood: result.metrics.rmse != null && result.metrics.mae != null
+                          ? result.metrics.rmse > result.metrics.mae * 1.5
+                            ? "Much higher than MAE — the model has occasional large spikes/misses."
+                            : "Close to MAE — errors are fairly consistent, no big outliers."
+                          : null,
+                        goodSign: "lower",
+                      },
+                      {
+                        label: "MAPE",
+                        fullName: "Mean Absolute Percentage Error",
+                        value: result.metrics.mape != null ? `${result.metrics.mape.toFixed(2)}%` : "N/A",
+                        what: "Average % error — easy to compare across minerals or time periods.",
+                        howGood: result.metrics.mape != null
+                          ? result.metrics.mape < 5
+                            ? "Excellent — forecasts are within 5% of actual production."
+                            : result.metrics.mape < 10
+                              ? "Good — forecasts are within 10% of actual production."
+                              : result.metrics.mape < 20
+                                ? "Moderate — consider more training data or a different model."
+                                : "High — predictions may not be reliable for planning."
+                          : null,
+                        goodSign: "lower",
+                      },
+                      {
+                        label: "R²",
+                        fullName: "R-Squared (Coefficient of Determination)",
+                        value: result.metrics.r2?.toFixed(4) ?? "N/A",
+                        what: "How much of the production variation the model explains.",
+                        howGood: result.metrics.r2 != null
+                          ? result.metrics.r2 > 0.9
+                            ? "Excellent — model explains >90% of production variation."
+                            : result.metrics.r2 > 0.75
+                              ? "Good — model explains most production trends."
+                              : result.metrics.r2 > 0.5
+                                ? "Fair — model captures the broad direction but misses details."
+                                : "Weak — model is not fitting the data well. Try a different model."
+                          : null,
+                        goodSign: "higher",
+                      },
+                    ].map(({ label, fullName, value, what, howGood, goodSign }) => (
+                      <div key={label} className="rounded border border-border bg-card/50 p-4 space-y-2">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <span className="text-xs text-muted-foreground font-mono uppercase tracking-widest">{label}</span>
+                            <p className="text-xs text-muted-foreground/70 mt-0.5">{fullName}</p>
+                          </div>
+                          <span className="text-2xl font-bold font-mono tracking-tight text-foreground shrink-0">{value}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{what}</p>
+                        {howGood && (
+                          <p className="text-xs font-medium" style={{
+                            color: label === "R²"
+                              ? (result.metrics.r2 ?? 0) > 0.75 ? "hsl(152 52% 52%)" : (result.metrics.r2 ?? 0) > 0.5 ? "hsl(38 95% 52%)" : "hsl(0 68% 54%)"
+                              : label === "MAPE"
+                                ? (result.metrics.mape ?? 100) < 5 ? "hsl(152 52% 52%)" : (result.metrics.mape ?? 100) < 10 ? "hsl(38 95% 52%)" : "hsl(0 68% 54%)"
+                                : "hsl(210 18% 60%)"
+                          }}>
+                            {howGood}
+                          </p>
+                        )}
+                        <p className="text-xs text-muted-foreground/50">
+                          {goodSign === "lower" ? "↓ Lower is better" : "↑ Higher is better (max 1.0)"}
+                        </p>
                       </div>
                     ))}
                   </div>

@@ -249,7 +249,7 @@ export function linearRegression(
     const tIdx = monthIndex(t.year, t.month) - baseIdx;
     const row = [1, tIdx, ...seasonalFeatures(t.month)];
     const predicted = safeNum(row.slice(0, coeffs.length).reduce((sum, x, j) => sum + x * coeffs[j], 0));
-    const margin = 1.96 * residualStd;
+    const margin = 1.0 * residualStd;
     return {
       year: t.year,
       month: t.month,
@@ -300,7 +300,7 @@ export function exponentialSmoothing(
     const predictions: ForecastPoint[] = targets.map((t, i) => {
       const h = i + 1;
       const predicted = safeNum(level + h * trend);
-      const margin = 1.96 * residualStd * Math.sqrt(h);
+      const margin = 1.0 * residualStd * (1 + h * 0.04);
       return {
         year: t.year, month: t.month,
         value: Math.max(0, predicted),
@@ -340,7 +340,7 @@ export function exponentialSmoothing(
     const h = i + 1;
     const sIdx = ((sorted[n - 1].month - 1 + h) % PERIOD + PERIOD) % PERIOD;
     const predicted = safeNum(levelVal + h * trendVal + seasonal[sIdx]);
-    const margin = 1.96 * residualStd * Math.sqrt(1 + (h - 1) * 0.1);
+    const margin = 1.0 * residualStd * (1 + (h - 1) * 0.04);
     return {
       year: t.year, month: t.month,
       value: Math.max(0, predicted),
@@ -464,7 +464,7 @@ export function arima(
     } else {
       predicted = safeNum(forecastWorkY[i]);
     }
-    const margin = 1.96 * residualStd * Math.sqrt(i + 1);
+    const margin = 1.0 * residualStd * (1 + i * 0.04);
     return {
       year: t.year, month: t.month,
       value: Math.max(0, predicted),
@@ -627,7 +627,7 @@ export function sarima(
     } else {
       predicted = safeNum(forecastWorkY[i]);
     }
-    const margin = 1.96 * residualStd * Math.sqrt(i + 1);
+    const margin = 1.0 * residualStd * (1 + i * 0.04);
     return {
       year: t.year, month: t.month,
       value: Math.max(0, predicted),
@@ -702,7 +702,7 @@ export function thetaMethod(
     // θ=2 component extrapolates trend
     const theta2Forecast = trendAt(n - 1 + h);
     const predicted = safeNum(0.5 * theta0Forecast + 0.5 * theta2Forecast);
-    const margin = 1.96 * residualStd * Math.sqrt(1 + h * 0.05);
+    const margin = 1.0 * residualStd * (1 + h * 0.04);
     return {
       year: t.year, month: t.month,
       value: Math.max(0, predicted),
@@ -796,7 +796,7 @@ export function prophetLite(
     const row = buildRow(tFut, t.month);
     const predicted = safeNum(row.reduce((s, x, j) => s + x * (coeffs[j] ?? 0), 0));
     const h = i + 1;
-    const margin = 1.96 * residualStd * Math.sqrt(1 + h * 0.02);
+    const margin = 1.0 * residualStd * (1 + h * 0.03);
     return {
       year: t.year, month: t.month,
       value: Math.max(0, predicted),
