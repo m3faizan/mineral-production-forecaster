@@ -370,6 +370,14 @@ export const RunForecastBody = zod.object({
     .optional()
     .describe("Whether to persist the forecasted values to the database"),
   modelParams: ModelParams.optional().describe("Tunable model hyperparameters"),
+  selectedIndicators: zod
+    .array(zod.string())
+    .optional()
+    .describe(
+      "Which economic indicator fields to include when useEconomicIndicators is true. " +
+      "Valid keys: lsmIndex, electricityProduction, interestRate, exchangeRate, mineralExportValue, mineralImportValue. " +
+      "If omitted or empty, all available indicators are used."
+    ),
 });
 
 export const RunForecastResponse = zod.object({

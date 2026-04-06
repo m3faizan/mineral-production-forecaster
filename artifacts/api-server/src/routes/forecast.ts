@@ -20,7 +20,7 @@ router.post("/forecast/run", async (req, res): Promise<void> => {
     return;
   }
 
-  const { mineralId, model, fromYear, fromMonth, toYear, toMonth, useEconomicIndicators, saveResults, modelParams } = parsed.data;
+  const { mineralId, model, fromYear, fromMonth, toYear, toMonth, useEconomicIndicators, saveResults, modelParams, selectedIndicators } = parsed.data;
   const mp: ModelParams = modelParams ?? {};
 
   const [mineral] = await db.select().from(mineralsTable).where(eq(mineralsTable.id, mineralId));
@@ -100,13 +100,13 @@ router.post("/forecast/run", async (req, res): Promise<void> => {
 
   try {
     if (model === "linear_regression") {
-      result = linearRegression(trainingData, targets, useEconomicIndicators ?? false, mp);
+      result = linearRegression(trainingData, targets, useEconomicIndicators ?? false, mp, selectedIndicators);
     } else if (model === "exponential_smoothing") {
       result = exponentialSmoothing(trainingData, targets, mp);
     } else if (model === "arima") {
       result = arima(trainingData, targets, mp);
     } else {
-      result = ensembleForecast(trainingData, targets, useEconomicIndicators ?? false, mp);
+      result = ensembleForecast(trainingData, targets, useEconomicIndicators ?? false, mp, selectedIndicators);
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Forecast failed";

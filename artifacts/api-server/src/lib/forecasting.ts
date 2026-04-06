@@ -152,13 +152,36 @@ function solveLinear(A: number[][], b: number[]): number[] {
 
 // ─── linear regression with seasonal fourier features ───────────────────────
 
+// All known economic indicator keys in the DataPoint interface
+export const ALL_INDICATOR_KEYS = [
+  "lsmIndex",
+  "electricityProduction",
+  "interestRate",
+  "exchangeRate",
+  "mineralExportValue",
+  "mineralImportValue",
+] as const;
+export type IndicatorKey = (typeof ALL_INDICATOR_KEYS)[number];
+
 export function linearRegression(
   trainingData: DataPoint[],
   targets: Array<{ year: number; month: number }>,
   useEconomicIndicators: boolean,
-  params: ModelParams = {}
+  params: ModelParams = {},
+  selectedIndicators?: string[]
 ): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
   const useSeasonal = params.useSeasonalFeatures !== false; // default true
+
+  // Which indicator columns to include
+  const indicatorKeys: IndicatorKey[] =
+    useEconomicIndicators
+      ? (selectedIndicators && selectedIndicators.length > 0
+          ? selectedIndicators.filter((k): k is IndicatorKey =>
+              ALL_INDICATOR_KEYS.includes(k as IndicatorKey)
+            )
+          : [...ALL_INDICATOR_KEYS])
+      : [];
+
   const data = deduplicateData(trainingData);
   if (data.length < 3) throw new Error("Not enough training data (need at least 3 data points)");
 
@@ -177,15 +200,8 @@ export function linearRegression(
   }
 
   let features: number[][];
-  if (useEconomicIndicators) {
-    const ecoVecs = sorted.map((d) => [
-      d.lsmIndex ?? 0,
-      d.electricityProduction ?? 0,
-      d.interestRate ?? 0,
-      d.exchangeRate ?? 0,
-      d.mineralExportValue ?? 0,
-      d.mineralImportValue ?? 0,
-    ]);
+  if (indicatorKeys.length > 0) {
+    const ecoVecs = sorted.map((d) => indicatorKeys.map((k) => (d[k] as number | null | undefined) ?? 0));
     const hasAnyEco = ecoVecs.some((eco) => eco.some((v) => v !== 0));
     features = sorted.map((d, i) => [
       xs[i],
@@ -475,7 +491,8 @@ export function ensembleForecast(
   trainingData: DataPoint[],
   targets: Array<{ year: number; month: number }>,
   useEconomicIndicators: boolean,
-  params: ModelParams = {}
+  params: ModelParams = {},
+  selectedIndicators?: string[]
 ): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
   const includeLinear = params.includeLinear !== false;
   const includeExpSmoothing = params.includeExpSmoothing !== false;
@@ -495,7 +512,7 @@ export function ensembleForecast(
     } catch {}
   };
 
-  if (includeLinear) tryAdd(() => linearRegression(trainingData, targets, useEconomicIndicators));
+  if (includeLinear) tryAdd(() => linearRegression(trainingData, targets, useEconomicIndicators, params, selectedIndicators));
   if (includeExpSmoothing) tryAdd(() => exponentialSmoothing(trainingData, targets));
   if (includeArima) tryAdd(() => arima(trainingData, targets));
 

@@ -12,13 +12,25 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
+import { Checkbox } from "@/components/ui/checkbox";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Area, ComposedChart } from "recharts";
-import { Play, Save, CheckCircle2, ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
+import { Play, Save, CheckCircle2, ChevronDown, ChevronUp, SlidersHorizontal, BarChart3 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const ECONOMIC_INDICATORS = [
+  { key: "lsmIndex",               label: "LSM Index",              description: "Large Scale Manufacturing Index" },
+  { key: "electricityProduction",  label: "Electricity Production", description: "Monthly electricity output" },
+  { key: "interestRate",           label: "Interest Rate",          description: "Policy interest rate %" },
+  { key: "exchangeRate",           label: "Exchange Rate",          description: "PKR / USD exchange rate" },
+  { key: "mineralExportValue",     label: "Mineral Exports",        description: "Mineral export value (USD)" },
+  { key: "mineralImportValue",     label: "Mineral Imports",        description: "Mineral import value (USD)" },
+] as const;
+
+const ALL_INDICATOR_KEYS = ECONOMIC_INDICATORS.map((i) => i.key);
 
 function formatMonth(year: number, month: number) {
   return `${MONTHS[month - 1]} ${year}`;
@@ -225,6 +237,18 @@ export default function Forecast() {
   const [toYear, setToYear] = useState(2026);
   const [toMonth, setToMonth] = useState(4);
   const [paramsOpen, setParamsOpen] = useState(true);
+  const [indicatorsOpen, setIndicatorsOpen] = useState(true);
+  const [selectedIndicators, setSelectedIndicators] = useState<string[]>([...ALL_INDICATOR_KEYS]);
+
+  const toggleIndicator = (key: string) => {
+    setSelectedIndicators(prev =>
+      prev.includes(key)
+        ? prev.length > 1 ? prev.filter(k => k !== key) : prev // keep at least one
+        : [...prev, key]
+    );
+  };
+
+  const modelUsesIndicators = model === "linear_regression" || model === "ensemble";
 
   const [lrParams, setLrParams] = useState<LRParams>(DEFAULT_LR);
   const [hwParams, setHwParams] = useState<HWParams>(DEFAULT_HW);
@@ -258,6 +282,7 @@ export default function Forecast() {
         useEconomicIndicators,
         saveResults: false,
         modelParams: getModelParams(),
+        selectedIndicators: modelUsesIndicators && useEconomicIndicators ? selectedIndicators : undefined,
       }
     });
   };
@@ -412,6 +437,58 @@ export default function Forecast() {
               </Button>
             </CardContent>
           </Card>
+
+          {modelUsesIndicators && useEconomicIndicators && (
+            <Card>
+              <Collapsible open={indicatorsOpen} onOpenChange={setIndicatorsOpen}>
+                <CardHeader className="pb-3">
+                  <CollapsibleTrigger className="w-full">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                        <CardTitle className="text-base">Economic Indicators</CardTitle>
+                        <Badge variant="secondary" className="text-xs font-mono">
+                          {selectedIndicators.length}/{ECONOMIC_INDICATORS.length}
+                        </Badge>
+                      </div>
+                      {indicatorsOpen ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                    </div>
+                  </CollapsibleTrigger>
+                </CardHeader>
+                <CollapsibleContent>
+                  <CardContent className="pt-0 space-y-3">
+                    <p className="text-xs text-muted-foreground">
+                      Choose which indicators to include as features in the model.
+                    </p>
+                    {ECONOMIC_INDICATORS.map(({ key, label, description }) => (
+                      <div key={key} className="flex items-start gap-3">
+                        <Checkbox
+                          id={`ind-${key}`}
+                          checked={selectedIndicators.includes(key)}
+                          onCheckedChange={() => toggleIndicator(key)}
+                          className="mt-0.5"
+                        />
+                        <label htmlFor={`ind-${key}`} className="cursor-pointer leading-none">
+                          <span className="text-sm font-medium">{label}</span>
+                          <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
+                        </label>
+                      </div>
+                    ))}
+                    <div className="flex gap-2 pt-1">
+                      <Button variant="ghost" size="sm" className="text-xs h-7 px-2"
+                        onClick={() => setSelectedIndicators([...ALL_INDICATOR_KEYS])}>
+                        Select all
+                      </Button>
+                      <Button variant="ghost" size="sm" className="text-xs h-7 px-2"
+                        onClick={() => setSelectedIndicators([ALL_INDICATOR_KEYS[0]])}>
+                        Clear
+                      </Button>
+                    </div>
+                  </CardContent>
+                </CollapsibleContent>
+              </Collapsible>
+            </Card>
+          )}
 
           <Card>
             <Collapsible open={paramsOpen} onOpenChange={setParamsOpen}>
