@@ -6,6 +6,9 @@ import {
   linearRegression,
   exponentialSmoothing,
   arima,
+  sarima,
+  thetaMethod,
+  prophetLite,
   ensembleForecast,
   type DataPoint,
   type ModelParams,
@@ -105,6 +108,12 @@ router.post("/forecast/run", async (req, res): Promise<void> => {
       result = exponentialSmoothing(trainingData, targets, mp);
     } else if (model === "arima") {
       result = arima(trainingData, targets, mp);
+    } else if (model === "sarima") {
+      result = sarima(trainingData, targets, mp);
+    } else if (model === "theta") {
+      result = thetaMethod(trainingData, targets, mp);
+    } else if (model === "prophet") {
+      result = prophetLite(trainingData, targets, mp);
     } else {
       result = ensembleForecast(trainingData, targets, useEconomicIndicators ?? false, mp, selectedIndicators);
     }

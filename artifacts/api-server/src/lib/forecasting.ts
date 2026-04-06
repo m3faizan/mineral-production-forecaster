@@ -6,14 +6,24 @@ export interface ModelParams {
   beta?: number;
   gamma?: number;
   period?: number;
-  // ARIMA
+  // ARIMA / SARIMA
   p?: number;
   d?: number;
+  q?: number;           // MA order (SARIMA)
   useSeasonal?: boolean;
-  // Ensemble
+  // Theta Method
+  thetaValue?: number;
+  // Prophet-Lite
+  nChangepoints?: number;
+  changepointScale?: number;
+  fourierOrder?: number;
+  // Ensemble sub-model toggles
   includeLinear?: boolean;
   includeExpSmoothing?: boolean;
   includeArima?: boolean;
+  includeSarima?: boolean;
+  includeTheta?: boolean;
+  includeProphet?: boolean;
 }
 
 export interface DataPoint {
@@ -485,6 +495,319 @@ function computeAR1(values: number[]): number {
   return variance === 0 ? 0 : Math.min(0.95, Math.max(-0.95, cov / variance));
 }
 
+/**
+ * Yule-Walker AR(p) coefficient estimation.
+ * Returns an array of p AR coefficients.
+ */
+function computeARp(values: number[], p: number): number[] {
+  if (p === 0) return [];
+  if (p === 1) return [computeAR1(values)];
+  const n = values.length;
+  if (n < p + 3) return [computeAR1(values), ...new Array(p - 1).fill(0)];
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  const c = values.map((v) => v - mean);
+  const cov = (lag: number) => {
+    let s = 0;
+    for (let i = lag; i < n; i++) s += c[i] * c[i - lag];
+    return s / n;
+  };
+  const covs = Array.from({ length: p + 1 }, (_, i) => cov(i));
+  const R: number[][] = Array.from({ length: p }, (_, i) =>
+    Array.from({ length: p }, (_, j) => covs[Math.abs(i - j)])
+  );
+  const r = Array.from({ length: p }, (_, i) => covs[i + 1]);
+  try {
+    return solveLinear(R, r).map((c) => Math.min(0.95, Math.max(-0.95, c)));
+  } catch {
+    return [computeAR1(values), ...new Array(p - 1).fill(0)];
+  }
+}
+
+// ─── SARIMA(p,d,q) — AR + differencing + Moving Average ─────────────────────
+
+export function sarima(
+  trainingData: DataPoint[],
+  targets: Array<{ year: number; month: number }>,
+  params: ModelParams = {}
+): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
+  const arP = Math.min(4, Math.max(0, Math.round(params.p ?? 1)));
+  const arD = Math.min(2, Math.max(0, Math.round(params.d ?? 1)));
+  const maq = Math.min(3, Math.max(0, Math.round(params.q ?? 1)));
+  const useSeasonalDiff = params.useSeasonal !== false;
+  const PERIOD = 12;
+
+  const data = deduplicateData(trainingData);
+  if (data.length < 8) throw new Error("SARIMA needs at least 8 data points");
+
+  const sorted = [...data].sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
+  const ys = sorted.map((d) => d.value);
+  const n = ys.length;
+  const fp = `${sorted[0].year}-${String(sorted[0].month).padStart(2, "0")}`;
+  const lp = `${sorted[n - 1].year}-${String(sorted[n - 1].month).padStart(2, "0")}`;
+
+  // Seasonal differencing
+  let workSeries = ys;
+  let seasonallyDifferenced = false;
+  if (useSeasonalDiff && n >= PERIOD + 4) {
+    workSeries = ys.slice(PERIOD).map((y, i) => y - ys[i]);
+    seasonallyDifferenced = true;
+  }
+
+  // Regular differencing (arD times)
+  let diffedSeries = workSeries;
+  for (let s = 0; s < arD; s++) {
+    const dd: number[] = [];
+    for (let i = 1; i < diffedSeries.length; i++) dd.push(diffedSeries[i] - diffedSeries[i - 1]);
+    diffedSeries = dd;
+  }
+  if (diffedSeries.length < Math.max(arP, maq) + 4)
+    throw new Error("Not enough data after differencing for SARIMA");
+
+  // Estimate AR(p) via Yule-Walker
+  const arCoeffs = computeARp(diffedSeries, arP);
+  const diffMean = diffedSeries.reduce((a, b) => a + b, 0) / (diffedSeries.length || 1);
+
+  // Compute AR residuals
+  const residuals: number[] = [];
+  for (let i = arP; i < diffedSeries.length; i++) {
+    let pred = diffMean;
+    for (let j = 0; j < arP; j++) pred += arCoeffs[j] * (diffedSeries[i - 1 - j] - diffMean);
+    residuals.push(diffedSeries[i] - pred);
+  }
+
+  // Estimate MA(q) coefficients from residuals (via AR fitting on residuals)
+  const maCoeffs = computeARp(residuals, maq);
+  const residualStd = stdDev(residuals);
+
+  // Multi-step ARMA(p,q) forecasting
+  const extDiffs = [...diffedSeries];
+  const forecastDiffs: number[] = [];
+  for (let h = 0; h < targets.length; h++) {
+    let arPart = diffMean;
+    for (let j = 0; j < arP; j++) {
+      arPart += arCoeffs[j] * ((extDiffs[extDiffs.length - 1 - j] ?? diffMean) - diffMean);
+    }
+    // MA: only past (known) residuals contribute; future residuals are 0
+    let maPart = 0;
+    for (let j = 0; j < maq; j++) {
+      const ri = residuals.length - 1 - j + h;
+      if (ri < residuals.length) maPart += maCoeffs[j] * residuals[ri];
+    }
+    const fd = safeNum(arPart + maPart);
+    extDiffs.push(fd);
+    forecastDiffs.push(fd);
+  }
+
+  // Integrate arD times
+  let forecastWorkY: number[] = [];
+  if (arD === 0) {
+    forecastWorkY = forecastDiffs;
+  } else if (arD === 1) {
+    let cum = workSeries[workSeries.length - 1];
+    for (const d of forecastDiffs) { cum = safeNum(cum + d); forecastWorkY.push(cum); }
+  } else {
+    const fod = workSeries.length > 1
+      ? workSeries[workSeries.length - 1] - workSeries[workSeries.length - 2]
+      : 0;
+    let cum1 = fod;
+    const firstOrderForecast: number[] = [];
+    for (const d of forecastDiffs) { cum1 = safeNum(cum1 + d); firstOrderForecast.push(cum1); }
+    let cum2 = workSeries[workSeries.length - 1];
+    for (const f of firstOrderForecast) { cum2 = safeNum(cum2 + f); forecastWorkY.push(cum2); }
+  }
+
+  // Undo seasonal differencing
+  const predictions: ForecastPoint[] = targets.map((t, i) => {
+    let predicted: number;
+    if (seasonallyDifferenced) {
+      const lagIdx = monthIndex(t.year, t.month) - PERIOD;
+      const lagRow = sorted.find((s) => monthIndex(s.year, s.month) === lagIdx);
+      const lagVal = lagRow?.value ?? ys[ys.length - PERIOD] ?? ys[ys.length - 1];
+      predicted = safeNum(forecastWorkY[i] + lagVal);
+    } else {
+      predicted = safeNum(forecastWorkY[i]);
+    }
+    const margin = 1.96 * residualStd * Math.sqrt(i + 1);
+    return {
+      year: t.year, month: t.month,
+      value: Math.max(0, predicted),
+      confidenceLow: Math.max(0, safeNum(predicted - margin)),
+      confidenceHigh: Math.max(0, safeNum(predicted + margin)),
+    };
+  });
+
+  // In-sample approximation
+  const trainPredicted = ys.map((_, i) =>
+    i === 0 ? ys[0] : safeNum(ys[i - 1] + (arCoeffs[0] ?? 0) * (i > 1 ? ys[i-1] - ys[i-2] : 0) + diffMean)
+  );
+  const metrics = computeMetrics(ys, trainPredicted);
+  return { predictions, metrics: { ...metrics, trainingPeriod: `${fp} to ${lp}` } };
+}
+
+// ─── Theta Method (Assimakopoulos & Nikolopoulos, 2000) ──────────────────────
+// Decomposes series into two "theta lines" and combines them.
+// θ=0 line → SES (captures level); θ=2 line → amplified trend (captures drift).
+// Equivalent to SES + drift/2, which proved highly competitive on M3 competition.
+
+export function thetaMethod(
+  trainingData: DataPoint[],
+  targets: Array<{ year: number; month: number }>,
+  params: ModelParams = {}
+): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
+  const data = deduplicateData(trainingData);
+  if (data.length < 4) throw new Error("Theta method needs at least 4 data points");
+
+  const sorted = [...data].sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
+  const ys = sorted.map((d) => d.value);
+  const n = sorted.length;
+  const fp = `${sorted[0].year}-${String(sorted[0].month).padStart(2, "0")}`;
+  const lp = `${sorted[n - 1].year}-${String(sorted[n - 1].month).padStart(2, "0")}`;
+
+  // Fit linear trend via OLS
+  const tMean = (n - 1) / 2;
+  const yMean = ys.reduce((s, v) => s + v, 0) / n;
+  let tVar = 0, tyCov = 0;
+  for (let i = 0; i < n; i++) { tVar += (i - tMean) ** 2; tyCov += (i - tMean) * (ys[i] - yMean); }
+  const slope = tVar > 0 ? tyCov / tVar : 0;
+  const intercept = yMean - slope * tMean;
+  const trendAt = (t: number) => intercept + slope * t;
+
+  // θ=2 line: amplify deviations from trend
+  const z2 = ys.map((y, i) => 2 * y - trendAt(i));
+
+  // Find optimal SES alpha on z2 via grid search
+  let bestAlpha = 0.3, bestSSE = Infinity;
+  for (let a = 0.05; a <= 0.99; a += 0.05) {
+    let lv = z2[0], sse = 0;
+    for (let i = 1; i < z2.length; i++) { sse += (z2[i] - lv) ** 2; lv = a * z2[i] + (1 - a) * lv; }
+    if (sse < bestSSE) { bestSSE = sse; bestAlpha = a; }
+  }
+
+  let sesLevel = z2[0];
+  const sesSmoothed: number[] = [sesLevel];
+  for (let i = 1; i < n; i++) {
+    sesLevel = bestAlpha * z2[i] + (1 - bestAlpha) * sesLevel;
+    sesSmoothed.push(sesLevel);
+  }
+
+  // Training fit: 0.5 * SES_smoothed + 0.5 * trend
+  const trainPredicted = ys.map((_, i) => safeNum(0.5 * sesSmoothed[i] + 0.5 * trendAt(i)));
+  const residualStd = stdDev(ys.map((y, i) => y - trainPredicted[i]));
+  const metrics = computeMetrics(ys, trainPredicted);
+
+  const predictions: ForecastPoint[] = targets.map((t, i) => {
+    const h = i + 1;
+    // θ=0 component stays flat at SES level
+    const theta0Forecast = sesLevel;
+    // θ=2 component extrapolates trend
+    const theta2Forecast = trendAt(n - 1 + h);
+    const predicted = safeNum(0.5 * theta0Forecast + 0.5 * theta2Forecast);
+    const margin = 1.96 * residualStd * Math.sqrt(1 + h * 0.05);
+    return {
+      year: t.year, month: t.month,
+      value: Math.max(0, predicted),
+      confidenceLow: Math.max(0, safeNum(predicted - margin)),
+      confidenceHigh: Math.max(0, safeNum(predicted + margin)),
+    };
+  });
+
+  return { predictions, metrics: { ...metrics, trainingPeriod: `${fp} to ${lp}` } };
+}
+
+// ─── Prophet-Lite (piecewise linear trend + Fourier seasonality) ─────────────
+// Inspired by Facebook/Meta's Prophet model. Fits a piecewise linear trend
+// with automatic changepoints (allowing production regime shifts) plus Fourier
+// seasonal terms. Ridge regularisation controls trend flexibility.
+// Ideal for oil/gas/LPG data with step-changes in production capacity.
+
+export function prophetLite(
+  trainingData: DataPoint[],
+  targets: Array<{ year: number; month: number }>,
+  params: ModelParams = {}
+): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
+  const nChangepoints = Math.max(0, Math.min(10, Math.round(params.nChangepoints ?? 5)));
+  const changepointScale = Math.max(0.001, Math.min(50, params.changepointScale ?? 0.5));
+  const fourierOrder = Math.max(1, Math.min(6, Math.round(params.fourierOrder ?? 3)));
+
+  const data = deduplicateData(trainingData);
+  if (data.length < 8) throw new Error("Prophet needs at least 8 data points");
+
+  const sorted = [...data].sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
+  const ys = sorted.map((d) => d.value);
+  const n = sorted.length;
+  const fp = `${sorted[0].year}-${String(sorted[0].month).padStart(2, "0")}`;
+  const lp = `${sorted[n - 1].year}-${String(sorted[n - 1].month).padStart(2, "0")}`;
+  const t0 = monthIndex(sorted[0].year, sorted[0].month);
+  const tMax = monthIndex(sorted[n - 1].year, sorted[n - 1].month) - t0;
+
+  // Changepoints at uniform quantiles in first 80% of training data
+  const cpTs: number[] = nChangepoints > 0
+    ? Array.from({ length: nChangepoints }, (_, i) => {
+        const cpIdx = Math.floor((i + 1) * Math.floor(n * 0.8) / (nChangepoints + 1));
+        return monthIndex(sorted[cpIdx].year, sorted[cpIdx].month) - t0;
+      })
+    : [];
+
+  // Normalise time to [0,1] for numerical stability
+  const norm = (t: number) => tMax > 0 ? t / tMax : t;
+
+  const buildRow = (t: number, month: number): number[] => {
+    const tn = norm(t);
+    const row: number[] = [1, tn];                           // intercept + trend
+    for (const s of cpTs) row.push(Math.max(0, tn - norm(s))); // changepoint deltas
+    for (let k = 1; k <= fourierOrder; k++) {               // Fourier seasonality
+      const theta = (2 * Math.PI * k * month) / 12;
+      row.push(Math.sin(theta));
+      row.push(Math.cos(theta));
+    }
+    return row;
+  };
+
+  const X = sorted.map((d) => buildRow(monthIndex(d.year, d.month) - t0, d.month));
+  const nCols = X[0].length;
+
+  // Ridge regression: strong penalty on changepoint columns, light on seasonal
+  const Xt = transpose(X);
+  const XtX = matMul(Xt, X);
+  const XtY = matVecMul(Xt, ys);
+
+  const cpLambda = 1.0 / (changepointScale * changepointScale + 1e-6);
+  for (let i = 0; i < nCols; i++) {
+    if (i >= 2 && i < 2 + nChangepoints) XtX[i][i] += cpLambda;        // changepoints
+    else if (i >= 2 + nChangepoints) XtX[i][i] += 0.1;                  // seasonal
+    else if (i === 1) XtX[i][i] += 0.001;                               // trend
+  }
+
+  let coeffs: number[];
+  try {
+    coeffs = solveLinear(XtX, XtY);
+  } catch {
+    throw new Error("Prophet fitting failed — try fewer changepoints");
+  }
+
+  const trainPredicted = X.map((row) =>
+    safeNum(row.reduce((s, x, j) => s + x * (coeffs[j] ?? 0), 0))
+  );
+  const residualStd = stdDev(ys.map((y, i) => y - trainPredicted[i]));
+  const metrics = computeMetrics(ys, trainPredicted);
+
+  const predictions: ForecastPoint[] = targets.map((t, i) => {
+    const tFut = monthIndex(t.year, t.month) - t0;
+    const row = buildRow(tFut, t.month);
+    const predicted = safeNum(row.reduce((s, x, j) => s + x * (coeffs[j] ?? 0), 0));
+    const h = i + 1;
+    const margin = 1.96 * residualStd * Math.sqrt(1 + h * 0.02);
+    return {
+      year: t.year, month: t.month,
+      value: Math.max(0, predicted),
+      confidenceLow: Math.max(0, safeNum(predicted - margin)),
+      confidenceHigh: Math.max(0, safeNum(predicted + margin)),
+    };
+  });
+
+  return { predictions, metrics: { ...metrics, trainingPeriod: `${fp} to ${lp}` } };
+}
+
 // ─── ensemble ────────────────────────────────────────────────────────────────
 
 export function ensembleForecast(
@@ -512,9 +835,16 @@ export function ensembleForecast(
     } catch {}
   };
 
+  const includeSarima = params.includeSarima === true;
+  const includeTheta = params.includeTheta === true;
+  const includeProphet = params.includeProphet === true;
+
   if (includeLinear) tryAdd(() => linearRegression(trainingData, targets, useEconomicIndicators, params, selectedIndicators));
   if (includeExpSmoothing) tryAdd(() => exponentialSmoothing(trainingData, targets));
   if (includeArima) tryAdd(() => arima(trainingData, targets));
+  if (includeSarima) tryAdd(() => sarima(trainingData, targets, params));
+  if (includeTheta) tryAdd(() => thetaMethod(trainingData, targets, params));
+  if (includeProphet) tryAdd(() => prophetLite(trainingData, targets, params));
 
   if (models.length === 0) throw new Error("No models could be run");
 

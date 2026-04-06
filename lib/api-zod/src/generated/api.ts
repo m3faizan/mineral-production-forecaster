@@ -342,20 +342,30 @@ export const ModelParams = zod.object({
   beta: zod.number().min(0.01).max(0.99).optional(),
   gamma: zod.number().min(0.01).max(0.99).optional(),
   period: zod.number().min(2).max(52).optional(),
-  // ARIMA
+  // ARIMA / SARIMA
   p: zod.number().min(0).max(5).optional(),
   d: zod.number().min(0).max(2).optional(),
+  q: zod.number().min(0).max(3).optional(),
   useSeasonal: zod.boolean().optional(),
-  // Ensemble
+  // Theta Method
+  thetaValue: zod.number().min(1.01).max(5).optional(),
+  // Prophet-Lite
+  nChangepoints: zod.number().min(0).max(10).optional(),
+  changepointScale: zod.number().min(0.001).max(50).optional(),
+  fourierOrder: zod.number().min(1).max(6).optional(),
+  // Ensemble sub-model toggles
   includeLinear: zod.boolean().optional(),
   includeExpSmoothing: zod.boolean().optional(),
   includeArima: zod.boolean().optional(),
+  includeSarima: zod.boolean().optional(),
+  includeTheta: zod.boolean().optional(),
+  includeProphet: zod.boolean().optional(),
 });
 
 export const RunForecastBody = zod.object({
   mineralId: zod.number(),
   model: zod
-    .enum(["linear_regression", "exponential_smoothing", "arima", "ensemble"])
+    .enum(["linear_regression", "exponential_smoothing", "arima", "sarima", "theta", "prophet", "ensemble"])
     .describe("ML model to use for forecasting"),
   fromYear: zod.number(),
   fromMonth: zod.number(),
