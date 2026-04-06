@@ -9,13 +9,17 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 
 const ColumnMappingSchema = z.object({
   mineral: z.string().optional(),
-  year: z.string(),
-  month: z.string(),
+  period: z.string().optional(),
+  year: z.string().optional(),
+  month: z.string().optional(),
   value: z.string(),
   dataType: z.string().optional(),
   unit: z.string().optional(),
   notes: z.string().optional(),
-});
+}).refine(
+  (d) => d.period || (d.year && d.month),
+  { message: "Either 'period' or both 'year' and 'month' must be provided" }
+);
 
 const JsonImportBody = z.object({
   columns: z.array(z.string()),
@@ -40,12 +44,16 @@ function parseWorkbook(buffer: Buffer, mimetype: string, originalname: string): 
   return { columns: headerRow, rows: data.slice(1) };
 }
 
+const MONTH_NAMES = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+const MONTH_FULL  = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+
 function coerceMonth(val: unknown): number | null {
   if (val == null || val === "") return null;
   const s = String(val).trim().toLowerCase();
-  const monthNames = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
-  const idx = monthNames.indexOf(s.substring(0, 3));
-  if (idx !== -1) return idx + 1;
+  const short = MONTH_NAMES.indexOf(s.substring(0, 3));
+  if (short !== -1) return short + 1;
+  const full = MONTH_FULL.indexOf(s);
+  if (full !== -1) return full + 1;
   const n = Number(s);
   if (!isNaN(n) && n >= 1 && n <= 12) return Math.round(n);
   return null;
@@ -53,7 +61,7 @@ function coerceMonth(val: unknown): number | null {
 
 function coerceYear(val: unknown): number | null {
   const n = Number(String(val ?? "").trim());
-  if (!isNaN(n) && n >= 1990 && n <= 2100) return Math.round(n);
+  if (!isNaN(n) && n >= 1900 && n <= 2100) return Math.round(n);
   return null;
 }
 
@@ -64,7 +72,87 @@ function coerceValue(val: unknown): number | null {
   return null;
 }
 
+/**
+ * Parse a combined period cell that may look like:
+ *  "Jan 2025"  "January 2025"  "2025-01"  "2025/01"  "01/2025"
+ *  "1/1/2005"  "2005-01-15"    "2025-01-01"  "01-2025"
+ *  Excel serial date number
+ */
+function parsePeriod(val: unknown): { year: number; month: number } | null {
+  if (val == null || val === "") return null;
+
+  // Excel serial number (number stored as date)
+  if (typeof val === "number") {
+    const d = XLSX.SSF.parse_date_code(val);
+    if (d && d.y >= 1900 && d.y <= 2100 && d.m >= 1 && d.m <= 12) {
+      return { year: d.y, month: d.m };
+    }
+  }
+
+  const s = String(val).trim();
+
+  // "Jan 2025" or "January 2025" or "2025 Jan"
+  const monthWordMatch = s.match(/([a-zA-Z]+)\s+(\d{4})/);
+  if (monthWordMatch) {
+    const m = MONTH_NAMES.indexOf(monthWordMatch[1].toLowerCase().substring(0, 3));
+    const y = parseInt(monthWordMatch[2], 10);
+    if (m !== -1 && y >= 1900 && y <= 2100) return { year: y, month: m + 1 };
+  }
+  const yearMonthWordMatch = s.match(/(\d{4})\s+([a-zA-Z]+)/);
+  if (yearMonthWordMatch) {
+    const y = parseInt(yearMonthWordMatch[1], 10);
+    const m = MONTH_NAMES.indexOf(yearMonthWordMatch[2].toLowerCase().substring(0, 3));
+    if (m !== -1 && y >= 1900 && y <= 2100) return { year: y, month: m + 1 };
+  }
+
+  // "2025-01" or "2025/01" (YYYY-MM)
+  const isoMatch = s.match(/^(\d{4})[-\/](\d{1,2})(?:[-\/]\d{1,2})?/);
+  if (isoMatch) {
+    const y = parseInt(isoMatch[1], 10);
+    const m = parseInt(isoMatch[2], 10);
+    if (y >= 1900 && y <= 2100 && m >= 1 && m <= 12) return { year: y, month: m };
+  }
+
+  // "01/2025" or "01-2025" (MM/YYYY or MM-YYYY)
+  const mmyyyyMatch = s.match(/^(\d{1,2})[-\/](\d{4})$/);
+  if (mmyyyyMatch) {
+    const m = parseInt(mmyyyyMatch[1], 10);
+    const y = parseInt(mmyyyyMatch[2], 10);
+    if (y >= 1900 && y <= 2100 && m >= 1 && m <= 12) return { year: y, month: m };
+  }
+
+  // "1/1/2005" or "01/01/2005" — M/D/YYYY → ignore day
+  const mdyyyyMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (mdyyyyMatch) {
+    const y = parseInt(mdyyyyMatch[3], 10);
+    const m = parseInt(mdyyyyMatch[1], 10);
+    if (y >= 1900 && y <= 2100 && m >= 1 && m <= 12) return { year: y, month: m };
+  }
+
+  // "2005/01/01" already caught by isoMatch above
+  // Fallback: just a 4-digit year? Can't determine month.
+  return null;
+}
+
 type Mineral = { id: number; name: string };
+
+function resolveYearMonth(
+  r: unknown[],
+  columns: string[],
+  mapping: z.infer<typeof ColumnMappingSchema>
+): { year: number | null; month: number | null } {
+  const colIndex = (col: string) => columns.indexOf(col);
+
+  if (mapping.period) {
+    const raw = r[colIndex(mapping.period)];
+    const p = parsePeriod(raw);
+    return p ? { year: p.year, month: p.month } : { year: null, month: null };
+  }
+
+  const year = mapping.year ? coerceYear(r[colIndex(mapping.year)]) : null;
+  const month = mapping.month ? coerceMonth(r[colIndex(mapping.month)]) : null;
+  return { year, month };
+}
 
 function buildPreviewRows(
   columns: string[],
@@ -84,8 +172,7 @@ function buildPreviewRows(
 
   for (const row of rows.slice(0, limit)) {
     const r = row as unknown[];
-    const year = coerceYear(r[colIndex(mapping.year)]);
-    const month = coerceMonth(r[colIndex(mapping.month)]);
+    const { year, month } = resolveYearMonth(r, columns, mapping);
     const value = coerceValue(r[colIndex(mapping.value)]);
 
     let mineralId = defaultMineralId;
@@ -130,8 +217,7 @@ function buildInsertRows(
 
   for (const row of rows) {
     const r = row as unknown[];
-    const year = coerceYear(r[colIndex(mapping.year)]);
-    const month = coerceMonth(r[colIndex(mapping.month)]);
+    const { year, month } = resolveYearMonth(r, columns, mapping);
     const value = coerceValue(r[colIndex(mapping.value)]);
 
     let mineralId = defaultMineralId;
@@ -184,7 +270,7 @@ router.post("/import/preview", upload.single("file"), async (req, res): Promise<
     if (!req.file) { res.status(400).json({ error: "No file uploaded" }); return; }
     const mappingRaw = req.body.mapping ? JSON.parse(req.body.mapping) : {};
     const mapping = ColumnMappingSchema.safeParse(mappingRaw);
-    if (!mapping.success) { res.status(400).json({ error: "Invalid column mapping" }); return; }
+    if (!mapping.success) { res.status(400).json({ error: "Invalid column mapping", details: mapping.error.message }); return; }
 
     const { columns, rows } = parseWorkbook(req.file.buffer, req.file.mimetype, req.file.originalname);
     const minerals = await db.select().from(mineralsTable);

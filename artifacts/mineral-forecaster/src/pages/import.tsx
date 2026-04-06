@@ -19,9 +19,25 @@ const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov
 function monthLabel(m: number) { return MONTHS[(m - 1) % 12] || String(m); }
 
 type ParsedData = { columns: string[]; sample: unknown[][]; rows: unknown[][]; totalRows: number };
-type ColumnMapping = { mineral: string; year: string; month: string; value: string; dataType: string; unit: string; notes: string };
+type ColumnMapping = { period: string; mineral: string; year: string; month: string; value: string; dataType: string; unit: string; notes: string };
 type PreviewRow = { mineral: string; year: number; month: number; value: number; dataType: string; error?: string };
 type ImportMode = "file" | "text";
+
+const PERIOD_PATTERNS = [
+  /^\d{4}[-\/]\d{1,2}$/,                     // 2025-01 or 2025/01
+  /^\d{1,2}[-\/]\d{4}$/,                     // 01-2025 or 01/2025
+  /^\d{1,2}[-\/]\d{1,2}[-\/]\d{4}$/,        // 1/1/2005
+  /^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}$/,        // 2005-01-01
+  /^[A-Za-z]{3,9}\s+\d{4}$/,               // Jan 2025 or January 2025
+  /^\d{4}\s+[A-Za-z]{3,9}$/,               // 2025 Jan
+];
+
+function looksLikePeriodValue(val: unknown): boolean {
+  if (val == null || val === "") return false;
+  if (typeof val === "number" && val > 30000 && val < 60000) return true; // Excel serial date range
+  const s = String(val).trim();
+  return PERIOD_PATTERNS.some((p) => p.test(s));
+}
 
 const NONE = "__none__";
 const STEP_LABELS = ["Upload Data", "Map Columns", "Preview & Import"];
@@ -62,7 +78,7 @@ function parseText(text: string): { columns: string[]; rows: unknown[][] } {
   return { columns, rows };
 }
 
-function guessMapping(columns: string[]): Partial<ColumnMapping> {
+function guessMapping(columns: string[], sampleRows: unknown[][]): Partial<ColumnMapping> {
   const guess: Partial<ColumnMapping> = {};
   const lower = columns.map((c) => c.toLowerCase());
 
@@ -74,14 +90,28 @@ function guessMapping(columns: string[]): Partial<ColumnMapping> {
     return undefined;
   };
 
+  // Detect period column from sample values first (most reliable)
+  const periodByValues = columns.find((_, ci) => {
+    const vals = sampleRows.map((r) => (r as unknown[])[ci]).filter((v) => v != null && v !== "");
+    return vals.length > 0 && vals.filter(looksLikePeriodValue).length >= Math.ceil(vals.length * 0.5);
+  });
+
+  // Period column by name (date / period / month_year etc)
+  const periodByName = find("date", "period", "month_year", "monthyear", "month-year", "time");
+
+  // Only assign period if the column name doesn't say "month" alone (avoid stealing separate month cols)
+  const period = periodByValues ?? (periodByName && !lower[columns.indexOf(periodByName)]?.match(/^month$/) ? periodByName : undefined);
+
   const mineral = find("mineral", "resource", "commodity");
-  const year = find("year", "yr");
-  const month = find("month", "mo", "period");
+  // Only look for year/month if no combined period column detected
+  const year = !period ? find("year", "yr") : undefined;
+  const month = !period ? find("month", "mo") : undefined;
   const value = find("value", "production", "quantity", "amount", "vol", "output");
   const dataType = find("type", "data_type", "datatype", "kind");
   const unit = find("unit");
   const notes = find("note", "remark", "comment");
 
+  if (period) guess.period = period;
   if (mineral) guess.mineral = mineral;
   if (year) guess.year = year;
   if (month) guess.month = month;
@@ -103,7 +133,7 @@ export default function ImportPage() {
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
 
-  const [mapping, setMapping] = useState<ColumnMapping>({ mineral: NONE, year: NONE, month: NONE, value: NONE, dataType: NONE, unit: NONE, notes: NONE });
+  const [mapping, setMapping] = useState<ColumnMapping>({ period: NONE, mineral: NONE, year: NONE, month: NONE, value: NONE, dataType: NONE, unit: NONE, notes: NONE });
   const [defaultMineralId, setDefaultMineralId] = useState<string>("");
   const [defaultDataType, setDefaultDataType] = useState<"actual" | "forecast">("actual");
   const [defaultUnit, setDefaultUnit] = useState("Metric Tonnes");
@@ -153,9 +183,9 @@ export default function ImportPage() {
     const sample = rows.slice(0, 5);
     const data: ParsedData = { columns, sample, rows, totalRows: rows.length };
     setParsed(data);
-    const guessed = guessMapping(columns);
-    setMapping((m) => ({
-      ...m,
+    const guessed = guessMapping(columns, sample);
+    setMapping({
+      period: guessed.period ?? NONE,
       mineral: guessed.mineral ?? NONE,
       year: guessed.year ?? NONE,
       month: guessed.month ?? NONE,
@@ -163,7 +193,7 @@ export default function ImportPage() {
       dataType: guessed.dataType ?? NONE,
       unit: guessed.unit ?? NONE,
       notes: guessed.notes ?? NONE,
-    }));
+    });
     setStep(1);
   };
 
@@ -197,9 +227,13 @@ export default function ImportPage() {
     } finally { setParsing(false); }
   };
 
+  const hasPeriod = mapping.period !== NONE;
+  const hasYearMonth = mapping.year !== NONE && mapping.month !== NONE;
+
   const canProceedToPreview = () => {
     if (!parsed) return false;
-    if (mapping.year === NONE || mapping.month === NONE || mapping.value === NONE) return false;
+    if (mapping.value === NONE) return false;
+    if (!hasPeriod && !hasYearMonth) return false;
     if (mapping.mineral === NONE && !defaultMineralId) return false;
     return true;
   };
@@ -294,7 +328,7 @@ export default function ImportPage() {
   const reset = () => {
     setStep(0); setFile(null); setParsed(null); setParseError(null);
     setPasteText(""); setPasteDetected(null);
-    setMapping({ mineral: NONE, year: NONE, month: NONE, value: NONE, dataType: NONE, unit: NONE, notes: NONE });
+    setMapping({ period: NONE, mineral: NONE, year: NONE, month: NONE, value: NONE, dataType: NONE, unit: NONE, notes: NONE });
     setDefaultMineralId(""); setDefaultDataType("actual"); setDefaultUnit("Metric Tonnes");
     setPreview([]); setPreviewErrors(0); setPreviewTotal(0); setImportResult(null);
   };
@@ -475,13 +509,49 @@ export default function ImportPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <ColSelect field="year" required />
-              <ColSelect field="month" required />
-              <ColSelect field="value" required />
-              <ColSelect field="mineral" />
-              <ColSelect field="dataType" />
-              <ColSelect field="notes" />
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded-lg border border-primary/20 bg-primary/5">
+                <div className="md:col-span-2">
+                  <p className="text-xs font-semibold text-primary uppercase tracking-wide mb-2">Date / Period</p>
+                </div>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label className="flex items-center gap-1.5">
+                    Period Column
+                    <Badge className="text-[10px] px-1 py-0 bg-blue-600 hover:bg-blue-600">combined date</Badge>
+                    <span className="text-muted-foreground text-xs">e.g. "Jan 2025", "2025-01", "1/1/2005"</span>
+                  </Label>
+                  <Select value={mapping.period} onValueChange={(v) => setMapping((m) => ({
+                    ...m, period: v,
+                    year: v !== NONE ? NONE : m.year,
+                    month: v !== NONE ? NONE : m.month,
+                  }))}>
+                    <SelectTrigger className={mapping.period !== NONE ? "border-green-500" : ""}>
+                      <SelectValue placeholder="Select column (if year+month are combined)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>— not used —</SelectItem>
+                      {colOptions.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {!hasPeriod && (
+                  <>
+                    <ColSelect field="year" required />
+                    <ColSelect field="month" required />
+                  </>
+                )}
+                {hasPeriod && (
+                  <p className="md:col-span-2 text-xs text-muted-foreground italic">
+                    Year and Month will be extracted from the Period column automatically.
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <ColSelect field="value" required />
+                <ColSelect field="mineral" />
+                <ColSelect field="dataType" />
+                <ColSelect field="notes" />
+              </div>
             </div>
 
             <div className="border-t pt-4">
