@@ -155,42 +155,38 @@ export default function Forecast() {
               <Label htmlFor="use-econ" className="cursor-pointer">Use Economic Indicators</Label>
             </div>
             
-            <div className="space-y-4">
+            <div className="space-y-2">
               <Label>Forecast Period</Label>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label className="text-xs text-muted-foreground">From</Label>
-                  <div className="flex gap-2">
-                    <Select value={String(fromYear)} onValueChange={v => setFromYear(parseInt(v))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {[2023,2024,2025,2026,2027].map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <Select value={String(fromMonth)} onValueChange={v => setFromMonth(parseInt(v))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {MONTHS.map((name, i) => <SelectItem key={i+1} value={String(i+1)}>{name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
+              <div className="space-y-2">
+                <div className="grid items-center gap-2" style={{ gridTemplateColumns: "3rem 1fr 1fr" }}>
+                  <span className="text-xs text-muted-foreground font-medium">From</span>
+                  <Select value={String(fromYear)} onValueChange={v => setFromYear(parseInt(v))}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {[2023,2024,2025,2026,2027].map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={String(fromMonth)} onValueChange={v => setFromMonth(parseInt(v))}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {MONTHS.map((name, i) => <SelectItem key={i+1} value={String(i+1)}>{name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="space-y-2">
-                  <Label className="text-xs text-muted-foreground">To</Label>
-                  <div className="flex gap-2">
-                    <Select value={String(toYear)} onValueChange={v => setToYear(parseInt(v))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {[2023,2024,2025,2026,2027].map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <Select value={String(toMonth)} onValueChange={v => setToMonth(parseInt(v))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {MONTHS.map((name, i) => <SelectItem key={i+1} value={String(i+1)}>{name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div className="grid items-center gap-2" style={{ gridTemplateColumns: "3rem 1fr 1fr" }}>
+                  <span className="text-xs text-muted-foreground font-medium">To</span>
+                  <Select value={String(toYear)} onValueChange={v => setToYear(parseInt(v))}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {[2023,2024,2025,2026,2027].map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={String(toMonth)} onValueChange={v => setToMonth(parseInt(v))}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {MONTHS.map((name, i) => <SelectItem key={i+1} value={String(i+1)}>{name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </div>
