@@ -334,6 +334,24 @@ export const DeleteEconomicIndicatorParams = zod.object({
 /**
  * @summary Run ML forecast for a mineral
  */
+export const ModelParams = zod.object({
+  // Linear Regression
+  useSeasonalFeatures: zod.boolean().optional(),
+  // Holt-Winters Exponential Smoothing
+  alpha: zod.number().min(0.01).max(0.99).optional(),
+  beta: zod.number().min(0.01).max(0.99).optional(),
+  gamma: zod.number().min(0.01).max(0.99).optional(),
+  period: zod.number().min(2).max(52).optional(),
+  // ARIMA
+  p: zod.number().min(0).max(5).optional(),
+  d: zod.number().min(0).max(2).optional(),
+  useSeasonal: zod.boolean().optional(),
+  // Ensemble
+  includeLinear: zod.boolean().optional(),
+  includeExpSmoothing: zod.boolean().optional(),
+  includeArima: zod.boolean().optional(),
+});
+
 export const RunForecastBody = zod.object({
   mineralId: zod.number(),
   model: zod
@@ -351,6 +369,7 @@ export const RunForecastBody = zod.object({
     .boolean()
     .optional()
     .describe("Whether to persist the forecasted values to the database"),
+  modelParams: ModelParams.optional().describe("Tunable model hyperparameters"),
 });
 
 export const RunForecastResponse = zod.object({

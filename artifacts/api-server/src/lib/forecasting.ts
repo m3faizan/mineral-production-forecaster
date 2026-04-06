@@ -1,3 +1,21 @@
+export interface ModelParams {
+  // Linear Regression
+  useSeasonalFeatures?: boolean;
+  // Holt-Winters
+  alpha?: number;
+  beta?: number;
+  gamma?: number;
+  period?: number;
+  // ARIMA
+  p?: number;
+  d?: number;
+  useSeasonal?: boolean;
+  // Ensemble
+  includeLinear?: boolean;
+  includeExpSmoothing?: boolean;
+  includeArima?: boolean;
+}
+
 export interface DataPoint {
   year: number;
   month: number;
@@ -137,8 +155,10 @@ function solveLinear(A: number[][], b: number[]): number[] {
 export function linearRegression(
   trainingData: DataPoint[],
   targets: Array<{ year: number; month: number }>,
-  useEconomicIndicators: boolean
+  useEconomicIndicators: boolean,
+  params: ModelParams = {}
 ): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
+  const useSeasonal = params.useSeasonalFeatures !== false; // default true
   const data = deduplicateData(trainingData);
   if (data.length < 3) throw new Error("Not enough training data (need at least 3 data points)");
 
@@ -150,6 +170,7 @@ export function linearRegression(
 
   // Seasonal fourier features: sin/cos for 12-month and 6-month cycles
   function seasonalFeatures(month: number): number[] {
+    if (!useSeasonal) return [];
     const theta12 = (2 * Math.PI * month) / 12;
     const theta6 = (2 * Math.PI * month) / 6;
     return [Math.sin(theta12), Math.cos(theta12), Math.sin(theta6), Math.cos(theta6)];
@@ -219,23 +240,26 @@ export function linearRegression(
 
 export function exponentialSmoothing(
   trainingData: DataPoint[],
-  targets: Array<{ year: number; month: number }>
+  targets: Array<{ year: number; month: number }>,
+  params: ModelParams = {}
 ): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
+  const alpha = Math.min(0.99, Math.max(0.01, params.alpha ?? 0.2));
+  const beta  = Math.min(0.99, Math.max(0.01, params.beta  ?? 0.05));
+  const gamma = Math.min(0.99, Math.max(0.01, params.gamma ?? 0.15));
+  const PERIOD = Math.max(2, Math.round(params.period ?? 12));
+
   const data = deduplicateData(trainingData);
   if (data.length < 3) throw new Error("Not enough training data (need at least 3 data points)");
 
   const sorted = [...data].sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
   const ys = sorted.map((d) => d.value);
   const n = ys.length;
-  const PERIOD = 12;
 
   const firstPeriod = `${sorted[0].year}-${String(sorted[0].month).padStart(2, "0")}`;
   const lastPeriod = `${sorted[n - 1].year}-${String(sorted[n - 1].month).padStart(2, "0")}`;
 
   // Not enough data for full seasonal — fall back to Holt's double exponential smoothing
   if (n < PERIOD * 2) {
-    const alpha = 0.3;
-    const beta = 0.1;
     let level = ys[0];
     let trend = n > 1 ? ys[1] - ys[0] : 0;
     const smoothed: number[] = [level];
@@ -263,9 +287,6 @@ export function exponentialSmoothing(
 
   // Holt-Winters additive seasonal initialisation
   // Initial level & trend from first two complete seasons
-  const alpha = 0.2;
-  const beta = 0.05;
-  const gamma = 0.15;
 
   // Season 0 averages
   const s0avg = ys.slice(0, PERIOD).reduce((a, b) => a + b, 0) / PERIOD;
@@ -309,8 +330,13 @@ export function exponentialSmoothing(
 
 export function arima(
   trainingData: DataPoint[],
-  targets: Array<{ year: number; month: number }>
+  targets: Array<{ year: number; month: number }>,
+  params: ModelParams = {}
 ): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
+  const arP = Math.min(5, Math.max(0, Math.round(params.p ?? 1)));
+  const arD = Math.min(2, Math.max(0, Math.round(params.d ?? 1)));
+  const useSeasonalDiff = params.useSeasonal !== false; // default true
+
   const data = deduplicateData(trainingData);
   if (data.length < 6) throw new Error("ARIMA needs at least 6 data points");
 
@@ -322,42 +348,88 @@ export function arima(
   const firstPeriod = `${sorted[0].year}-${String(sorted[0].month).padStart(2, "0")}`;
   const lastPeriod = `${sorted[n - 1].year}-${String(sorted[n - 1].month).padStart(2, "0")}`;
 
-  // Apply seasonal differencing (lag-12) if we have enough data
+  // Apply seasonal differencing (lag-PERIOD) if enabled and enough data
   let workSeries = ys;
   let seasonallyDifferenced = false;
-  if (n >= PERIOD + 4) {
+  if (useSeasonalDiff && n >= PERIOD + 4) {
     workSeries = ys.slice(PERIOD).map((y, i) => y - ys[i]);
     seasonallyDifferenced = true;
   }
 
-  // Regular first-order differencing
-  const diffs: number[] = [];
-  for (let i = 1; i < workSeries.length; i++) diffs.push(workSeries[i] - workSeries[i - 1]);
+  // Apply regular differencing (arD times)
+  let diffedSeries = workSeries;
+  const undoStack: number[][] = [];
+  for (let step = 0; step < arD; step++) {
+    const prev: number[] = [];
+    const diffed: number[] = [];
+    for (let i = 1; i < diffedSeries.length; i++) {
+      prev.push(diffedSeries[i - 1]);
+      diffed.push(diffedSeries[i] - diffedSeries[i - 1]);
+    }
+    undoStack.push([diffedSeries[0], ...prev]);
+    diffedSeries = diffed;
+  }
+  const diffs = diffedSeries;
 
-  const phi = computeAR1(diffs);
-  const diffMean = diffs.reduce((a, b) => a + b, 0) / (diffs.length || 1);
+  const diffMean = diffs.length > 0 ? diffs.reduce((a, b) => a + b, 0) / diffs.length : 0;
+  const phi = arD > 0 ? computeAR1(diffs) : computeAR1(workSeries);
 
   const residualStd = stdDev(
-    diffs.map((d, i) => (i > 0 ? d - phi * diffs[i - 1] - (1 - phi) * diffMean : 0)).slice(1)
+    diffs.length > 1
+      ? diffs.map((d, i) => (i > 0 ? d - phi * diffs[i - 1] - (1 - phi) * diffMean : 0)).slice(1)
+      : [0]
   );
 
-  // Step forward from end of series
-  let prevDiff = diffs[diffs.length - 1] ?? 0;
-  let prevWorkY = workSeries[workSeries.length - 1];
+  // Step forward from the end of the differenced series
+  let forecastWorkY: number[] = [];
 
-  const forecastWorkY: number[] = [];
-  for (let i = 0; i < targets.length; i++) {
-    const forecastDiff = phi * prevDiff + (1 - phi) * diffMean;
-    prevWorkY = safeNum(prevWorkY + forecastDiff);
-    prevDiff = forecastDiff;
-    forecastWorkY.push(prevWorkY);
+  if (arD === 0) {
+    // No differencing — AR on levels of workSeries
+    const seriesMean = workSeries.reduce((a, b) => a + b, 0) / (workSeries.length || 1);
+    let prevLevel = workSeries[workSeries.length - 1];
+    for (let i = 0; i < targets.length; i++) {
+      const f = safeNum(phi * (prevLevel - seriesMean) + seriesMean);
+      prevLevel = f;
+      forecastWorkY.push(f);
+    }
+  } else {
+    // AR on diffs, then integrate arD times
+    let prevDiff = diffs[diffs.length - 1] ?? 0;
+    let prevWorkY = workSeries[workSeries.length - 1];
+    const rawDiffs: number[] = [];
+    for (let i = 0; i < targets.length; i++) {
+      const forecastDiff = safeNum(phi * prevDiff + (1 - phi) * diffMean);
+      rawDiffs.push(forecastDiff);
+      prevDiff = forecastDiff;
+    }
+    // Integrate (undo arD=1: add to prevWorkY; arD=2: integrate raw diffs again)
+    if (arD === 1) {
+      let cum = workSeries[workSeries.length - 1];
+      for (const d of rawDiffs) {
+        cum = safeNum(cum + d);
+        forecastWorkY.push(cum);
+      }
+    } else {
+      // arD=2: integrate raw diffs into first-order diffs, then again
+      const firstDiffs = workSeries.length > 1 ? workSeries[workSeries.length - 1] - workSeries[workSeries.length - 2] : 0;
+      let cum1 = firstDiffs;
+      const firstOrderForecast: number[] = [];
+      for (const d of rawDiffs) {
+        cum1 = safeNum(cum1 + d);
+        firstOrderForecast.push(cum1);
+      }
+      let cum2 = workSeries[workSeries.length - 1];
+      for (const f of firstOrderForecast) {
+        cum2 = safeNum(cum2 + f);
+        forecastWorkY.push(cum2);
+      }
+    }
   }
 
   // Undo seasonal differencing: predicted[t] = forecastWork[t] + original[t - PERIOD]
   const predictions: ForecastPoint[] = targets.map((t, i) => {
     let predicted: number;
     if (seasonallyDifferenced) {
-      // Find the value from PERIOD months before the forecast target
       const targetIdx = monthIndex(t.year, t.month);
       const lagIdx = targetIdx - PERIOD;
       const lagRow = sorted.find((s) => monthIndex(s.year, s.month) === lagIdx);
@@ -402,27 +474,30 @@ function computeAR1(values: number[]): number {
 export function ensembleForecast(
   trainingData: DataPoint[],
   targets: Array<{ year: number; month: number }>,
-  useEconomicIndicators: boolean
+  useEconomicIndicators: boolean,
+  params: ModelParams = {}
 ): { predictions: ForecastPoint[]; metrics: ModelMetrics } {
+  const includeLinear = params.includeLinear !== false;
+  const includeExpSmoothing = params.includeExpSmoothing !== false;
+  const includeArima = params.includeArima !== false;
+
   type ModelResult = { predictions: ForecastPoint[]; metrics: ModelMetrics; weight: number };
   const models: ModelResult[] = [];
 
   const tryAdd = (
-    fn: () => { predictions: ForecastPoint[]; metrics: ModelMetrics },
-    defaultWeight: number
+    fn: () => { predictions: ForecastPoint[]; metrics: ModelMetrics }
   ) => {
     try {
       const result = fn();
-      // Weight by R² (higher is better), minimum 0.1
       const r2 = result.metrics.r2 ?? 0;
       const weight = Math.max(0.1, r2);
       models.push({ ...result, weight });
     } catch {}
   };
 
-  tryAdd(() => linearRegression(trainingData, targets, useEconomicIndicators), 1);
-  tryAdd(() => exponentialSmoothing(trainingData, targets), 1);
-  tryAdd(() => arima(trainingData, targets), 1);
+  if (includeLinear) tryAdd(() => linearRegression(trainingData, targets, useEconomicIndicators));
+  if (includeExpSmoothing) tryAdd(() => exponentialSmoothing(trainingData, targets));
+  if (includeArima) tryAdd(() => arima(trainingData, targets));
 
   if (models.length === 0) throw new Error("No models could be run");
 
