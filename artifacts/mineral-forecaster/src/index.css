@@ -118,8 +118,8 @@
   --sidebar-accent-foreground: 210 40% 92%;
   --sidebar-ring: 191 100% 38%;
 
-  --app-font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --app-font-serif: Georgia, serif;
+  --app-font-sans: 'JetBrains Mono', 'Menlo', 'Consolas', monospace;
+  --app-font-serif: 'JetBrains Mono', monospace;
   --app-font-mono: 'JetBrains Mono', 'Menlo', 'Consolas', monospace;
   --radius: 0.25rem;
 }
