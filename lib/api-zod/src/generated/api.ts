@@ -220,6 +220,22 @@ export const DeleteProductionRecordParams = zod.object({
 });
 
 /**
+ * @summary Batch update multiple production records
+ */
+export const BatchUpdateProductionBody = zod.object({
+  ids: zod.array(zod.number()).min(1),
+  data: zod.object({
+    value: zod.number().optional(),
+    dataType: zod.enum(["actual", "forecast"]).optional(),
+    notes: zod.string().nullish(),
+  }),
+});
+
+export const BatchDeleteProductionBody = zod.object({
+  ids: zod.array(zod.number()).min(1),
+});
+
+/**
  * @summary List economic indicator records
  */
 export const ListEconomicIndicatorsQueryParams = zod.object({

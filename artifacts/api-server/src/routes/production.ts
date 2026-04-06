@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and, gte, lte, or } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { db, productionTable } from "@workspace/db";
 import {
   CreateProductionRecordBody,
@@ -11,6 +11,8 @@ import {
   DeleteProductionRecordParams,
   ListProductionDataResponse,
   ListProductionDataQueryParams,
+  BatchUpdateProductionBody,
+  BatchDeleteProductionBody,
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
@@ -56,6 +58,38 @@ router.post("/production", async (req, res): Promise<void> => {
   }
   const [record] = await db.insert(productionTable).values(parsed.data).returning();
   res.status(201).json(GetProductionRecordResponse.parse(record));
+});
+
+router.patch("/production/batch", async (req, res): Promise<void> => {
+  const parsed = BatchUpdateProductionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const { ids, data } = parsed.data;
+  const updateData: Record<string, unknown> = { updatedAt: new Date() };
+  if (data.value !== undefined) updateData.value = data.value;
+  if (data.dataType !== undefined) updateData.dataType = data.dataType;
+  if (data.notes !== undefined) updateData.notes = data.notes;
+
+  const updated = await db
+    .update(productionTable)
+    .set(updateData)
+    .where(inArray(productionTable.id, ids))
+    .returning({ id: productionTable.id });
+
+  res.json({ updated: updated.length });
+});
+
+router.delete("/production/batch", async (req, res): Promise<void> => {
+  const parsed = BatchDeleteProductionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const { ids } = parsed.data;
+  await db.delete(productionTable).where(inArray(productionTable.id, ids));
+  res.json({ deleted: ids.length });
 });
 
 router.get("/production/:id", async (req, res): Promise<void> => {

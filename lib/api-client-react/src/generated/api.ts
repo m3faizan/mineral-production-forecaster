@@ -985,6 +985,81 @@ export const useDeleteProductionRecord = <
 };
 
 /**
+ * @summary Batch update production records
+ */
+export const getBatchUpdateProductionUrl = () => `/api/production/batch`;
+
+export const batchUpdateProduction = async (
+  body: { ids: number[]; data: { value?: number; dataType?: "actual" | "forecast"; notes?: string | null } },
+  options?: RequestInit,
+): Promise<{ updated: number }> => {
+  return customFetch<{ updated: number }>(getBatchUpdateProductionUrl(), {
+    ...options,
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+};
+
+export const useBatchUpdateProduction = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof batchUpdateProduction>>,
+    TError,
+    { ids: number[]; data: { value?: number; dataType?: "actual" | "forecast"; notes?: string | null } },
+    TContext
+  >;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof batchUpdateProduction>>,
+  TError,
+  { ids: number[]; data: { value?: number; dataType?: "actual" | "forecast"; notes?: string | null } },
+  TContext
+> => {
+  const mutationFn = (vars: { ids: number[]; data: { value?: number; dataType?: "actual" | "forecast"; notes?: string | null } }) =>
+    batchUpdateProduction(vars);
+  const mutationOptions = options?.mutation ?? {};
+  return useMutation({ mutationFn, mutationKey: ["batchUpdateProduction"], ...mutationOptions });
+};
+
+/**
+ * @summary Batch delete production records
+ */
+export const getBatchDeleteProductionUrl = () => `/api/production/batch`;
+
+export const batchDeleteProduction = async (
+  body: { ids: number[] },
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getBatchDeleteProductionUrl(), {
+    ...options,
+    method: "DELETE",
+    body: JSON.stringify(body),
+  });
+};
+
+export const useBatchDeleteProduction = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof batchDeleteProduction>>,
+    TError,
+    { ids: number[] },
+    TContext
+  >;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof batchDeleteProduction>>,
+  TError,
+  { ids: number[] },
+  TContext
+> => {
+  const mutationFn = (vars: { ids: number[] }) => batchDeleteProduction(vars);
+  const mutationOptions = options?.mutation ?? {};
+  return useMutation({ mutationFn, mutationKey: ["batchDeleteProduction"], ...mutationOptions });
+};
+
+/**
  * @summary List economic indicator records
  */
 export const getListEconomicIndicatorsUrl = (
